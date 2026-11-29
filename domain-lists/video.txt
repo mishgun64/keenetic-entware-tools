@@ -72,3 +72,4 @@ zetflix-online.lol
 zetflix-online.skin
 zetflix.app
 zetimage.net
+sonarr.tv

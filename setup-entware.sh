@@ -52,9 +52,17 @@ cat > /opt/etc/cron.daily/opkg-upgrade <<'EOF'
 /opt/bin/opkg update && /opt/bin/opkg upgrade >> /opt/var/log/opkg-upgrade.log 2>&1
 EOF
 chmod +x /opt/etc/cron.daily/opkg-upgrade
+
+# 6. Cron: ежедневный reboot в 07:00
+log "Cron daily reboot 07:00"
+CRONTAB=/opt/etc/crontab
+REBOOT_LINE='0 7 * * * root /sbin/reboot'
+touch "$CRONTAB"
+grep -qxF "$REBOOT_LINE" "$CRONTAB" || echo "$REBOOT_LINE" >> "$CRONTAB"
+
 [ -x /opt/etc/init.d/S10cron ] && /opt/etc/init.d/S10cron restart || true
 
-# 6. nfqws2-keenetic + nfqws-keenetic-web
+# 7. nfqws2-keenetic + nfqws-keenetic-web
 log "nfqws2-keenetic / nfqws-keenetic-web"
 opkg update
 opkg install ca-certificates wget-ssl

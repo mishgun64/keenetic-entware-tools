@@ -46,22 +46,42 @@ grep -qxF "alias ll='ls -lh'" "$PROFILE" || echo "alias ll='ls -lah'" >> "$PROFI
 
 # 5. Cron: ежедневно в 07:00 opkg update+upgrade, затем reboot
 log "Cron daily 07:00: opkg update/upgrade + reboot"
-mkdir -p /opt/etc/cron.daily /opt/var/log
+mkdir -p /opt/etc/cron.daily /opt/var/log /opt/var/lock
 cat > /opt/etc/cron.daily/opkg-upgrade <<'EOF'
 #!/bin/sh
 # Ежедневно: опрос и обновление пакетов, затем reboot.
-# reboot — только при успешном opkg update && opkg upgrade.
+# reboot — если opkg отработал без реальных ошибок.
+# Конфликты conffile (resolve_conffiles) дают rc!=0, но апгрейд применяется,
+# поэтому rc сам по себе ребут не блокирует.
+LOG=/opt/var/log/opkg-upgrade.log
+LOCK=/opt/var/lock/opkg-upgrade
+OUT=/opt/var/log/opkg-upgrade.last
+
+if ! mkdir "$LOCK" 2>/dev/null; then
+    echo "=== $(date '+%Y-%m-%d %H:%M:%S') skip: предыдущий запуск ещё идёт" >> "$LOG"
+    exit 0
+fi
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT INT TERM HUP
+
 {
     echo "=== $(date '+%Y-%m-%d %H:%M:%S') start"
     /opt/bin/opkg update && /opt/bin/opkg upgrade
     rc=$?
     echo "=== $(date '+%Y-%m-%d %H:%M:%S') rc=$rc"
-    if [ "$rc" -eq 0 ]; then
-        echo "=== reboot"
-        /sbin/reboot
-    fi
-    exit "$rc"
-} >> /opt/var/log/opkg-upgrade.log 2>&1
+} > "$OUT" 2>&1
+cat "$OUT" >> "$LOG"
+
+if grep -Eqi 'opkg_conf_load|Cannot install|Cannot satisfy|No space left|Failed to download' "$OUT"; then
+    echo "=== reboot пропущен: ошибки opkg (см. $LOG)" >> "$LOG"
+    exit 1
+fi
+if [ "$rc" -ne 0 ] && ! grep -q 'resolve_conffiles' "$OUT"; then
+    echo "=== reboot пропущен: opkg rc=$rc без обновления (см. $LOG)" >> "$LOG"
+    exit 1
+fi
+
+echo "=== reboot" >> "$LOG"
+/sbin/reboot
 EOF
 chmod +x /opt/etc/cron.daily/opkg-upgrade
 

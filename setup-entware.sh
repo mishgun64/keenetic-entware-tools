@@ -44,25 +44,37 @@ touch "$PROFILE"
 grep -qxF "alias v='nvim'" "$PROFILE" || echo "alias v='nvim'" >> "$PROFILE"
 grep -qxF "alias ll='ls -lh'" "$PROFILE" || echo "alias ll='ls -lah'" >> "$PROFILE"
 
-# 5. Cron: ежедневный opkg upgrade
-log "Cron daily opkg-upgrade"
+# 5. Cron: ежедневно в 07:00 opkg update+upgrade, затем reboot
+log "Cron daily 07:00: opkg update/upgrade + reboot"
 mkdir -p /opt/etc/cron.daily /opt/var/log
 cat > /opt/etc/cron.daily/opkg-upgrade <<'EOF'
 #!/bin/sh
-/opt/bin/opkg update && /opt/bin/opkg upgrade >> /opt/var/log/opkg-upgrade.log 2>&1
+# Ежедневно: опрос и обновление пакетов, затем reboot.
+# reboot — только при успешном opkg update && opkg upgrade.
+{
+    echo "=== $(date '+%Y-%m-%d %H:%M:%S') start"
+    /opt/bin/opkg update && /opt/bin/opkg upgrade
+    rc=$?
+    echo "=== $(date '+%Y-%m-%d %H:%M:%S') rc=$rc"
+    if [ "$rc" -eq 0 ]; then
+        echo "=== reboot"
+        /sbin/reboot
+    fi
+    exit "$rc"
+} >> /opt/var/log/opkg-upgrade.log 2>&1
 EOF
 chmod +x /opt/etc/cron.daily/opkg-upgrade
 
-# 6. Cron: ежедневный reboot в 07:00
-log "Cron daily reboot 07:00"
 CRONTAB=/opt/etc/crontab
-REBOOT_LINE='0 7 * * * root /sbin/reboot'
 touch "$CRONTAB"
-grep -qxF "$REBOOT_LINE" "$CRONTAB" || echo "$REBOOT_LINE" >> "$CRONTAB"
+# run-parts cron.daily -> 07:00 (минута и час — первые два поля)
+sed -i '/cron\.daily/ s/^[0-9][0-9]* [0-9][0-9]*/00 7/' "$CRONTAB"
+# отдельная задача reboot больше не нужна (убьёт daily-задачу в процессе)
+sed -i '\#^0 7 \* \* \* root /sbin/reboot$#d' "$CRONTAB"
 
 [ -x /opt/etc/init.d/S10cron ] && /opt/etc/init.d/S10cron restart || true
 
-# 7. nfqws2-keenetic + nfqws-keenetic-web
+# 6. nfqws2-keenetic + nfqws-keenetic-web
 log "nfqws2-keenetic / nfqws-keenetic-web"
 opkg update
 opkg install ca-certificates wget-ssl

@@ -1,10 +1,10 @@
 #!/bin/sh
 # Первоначальная настройка Keenetic + Entware
-# Запуск: sh setup-keenetic.sh (от root, из интерактивного терминала)
+# Запуск: sh setup-entware.sh (от root, из интерактивного терминала)
 
 set -eu
 
-SSH_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOrAkVqWbPt82Bc0CRPjzGgvpVqmuqkdAQLjZQwxgoVd heimc@DESKTOP-LSDOR4T'
+SSH_KEY_DEFAULT='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOrAkVqWbPt82Bc0CRPjzGgvpVqmuqkdAQLjZQwxgoVd heimc@DESKTOP-LSDOR4T'
 AUTH_KEYS=/opt/etc/dropbear/authorized_keys
 
 log() { printf '\n==> %s\n' "$*"; }
@@ -16,6 +16,13 @@ export PATH=/opt/bin:/opt/sbin:$PATH
 
 # 1. SSH-ключ
 log "SSH-ключ -> $AUTH_KEYS"
+printf 'Вставьте свой SSH-ключ (Enter — использовать ключ по умолчанию):\n> '
+read -r SSH_KEY_INPUT || SSH_KEY_INPUT=''
+SSH_KEY="${SSH_KEY_INPUT:-$SSH_KEY_DEFAULT}"
+case "$SSH_KEY" in
+    ssh-*|ecdsa-*|sk-*) ;;
+    *) echo "Похоже, это не публичный SSH-ключ: $SSH_KEY" >&2; exit 1 ;;
+esac
 mkdir -p "$(dirname "$AUTH_KEYS")"
 touch "$AUTH_KEYS"
 grep -qxF "$SSH_KEY" "$AUTH_KEYS" || echo "$SSH_KEY" >> "$AUTH_KEYS"
@@ -31,12 +38,24 @@ case "$ans" in
     *) echo "Пропущено" ;;
 esac
 
-# 3. Пакеты
+# 3. Cron: нужна ли задача автообновления с перезагрузкой?
+log "Cron: автообновление пакетов + reboot"
+printf 'Установить cron-задачу (ежедневно 07:00: opkg update/upgrade + reboot)? [y/N] '
+read -r ans || ans=n
+case "$ans" in
+    y|Y|yes|YES) INSTALL_CRON=1 ;;
+    *) INSTALL_CRON=0 ;;
+esac
+
+# 4. Пакеты
 log "Установка пакетов"
 opkg update
-opkg install cron nmap neovim htop
+if [ "$INSTALL_CRON" -eq 1 ]; then
+    opkg install cron
+fi
+opkg install nmap neovim htop
 
-# 4. Алиасы root
+# 5. Алиасы root
 log "Алиасы"
 PROFILE="${HOME:-/opt/root}/.profile"
 mkdir -p "$(dirname "$PROFILE")"
@@ -44,9 +63,10 @@ touch "$PROFILE"
 grep -qxF "alias v='nvim'" "$PROFILE" || echo "alias v='nvim'" >> "$PROFILE"
 grep -qxF "alias ll='ls -lh'" "$PROFILE" || echo "alias ll='ls -lah'" >> "$PROFILE"
 
-# 5. Cron: ежедневно в 07:00 opkg update+upgrade, затем reboot
-log "Cron daily 07:00: opkg update/upgrade + reboot"
-mkdir -p /opt/etc/cron.daily /opt/var/log /opt/var/lock
+# 6. Cron: ежедневно в 07:00 opkg update+upgrade, затем reboot
+if [ "$INSTALL_CRON" -eq 1 ]; then
+    log "Cron daily 07:00: opkg update/upgrade + reboot"
+    mkdir -p /opt/etc/cron.daily /opt/var/log /opt/var/lock
 cat > /opt/etc/cron.daily/opkg-upgrade <<'EOF'
 #!/bin/sh
 # Ежедневно: опрос и обновление пакетов, затем reboot.
@@ -83,18 +103,21 @@ fi
 echo "=== reboot" >> "$LOG"
 /sbin/reboot
 EOF
-chmod +x /opt/etc/cron.daily/opkg-upgrade
+    chmod +x /opt/etc/cron.daily/opkg-upgrade
 
-CRONTAB=/opt/etc/crontab
-touch "$CRONTAB"
-# run-parts cron.daily -> 07:00 (минута и час — первые два поля)
-sed -i '/cron\.daily/ s/^[0-9][0-9]* [0-9][0-9]*/00 7/' "$CRONTAB"
-# отдельная задача reboot больше не нужна (убьёт daily-задачу в процессе)
-sed -i '\#^0 7 \* \* \* root /sbin/reboot$#d' "$CRONTAB"
+    CRONTAB=/opt/etc/crontab
+    touch "$CRONTAB"
+    # run-parts cron.daily -> 07:00 (минута и час — первые два поля)
+    sed -i '/cron\.daily/ s/^[0-9][0-9]* [0-9][0-9]*/00 7/' "$CRONTAB"
+    # отдельная задача reboot больше не нужна (убьёт daily-задачу в процессе)
+    sed -i '\#^0 7 \* \* \* root /sbin/reboot$#d' "$CRONTAB"
 
-[ -x /opt/etc/init.d/S10cron ] && /opt/etc/init.d/S10cron restart || true
+    [ -x /opt/etc/init.d/S10cron ] && /opt/etc/init.d/S10cron restart || true
+else
+    echo "Cron-задача не установлена"
+fi
 
-# 6. nfqws2-keenetic + nfqws-keenetic-web
+# 7. nfqws2-keenetic + nfqws-keenetic-web
 log "nfqws2-keenetic / nfqws-keenetic-web"
 opkg update
 opkg install ca-certificates wget-ssl

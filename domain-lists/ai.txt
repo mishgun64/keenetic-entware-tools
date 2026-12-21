@@ -52,8 +52,6 @@ kilo.ai
 live.net
 meta.ai
 meta.com
-microsoft.com
-microsoftapp.net
 modelcontextprotocol.com
 modelcontextprotocol.io
 modelcontextprotocol.net
@@ -67,7 +65,5 @@ perplexity.ai
 perplexity.com
 pollo.ai
 pplx.ai
-qwencloud.com
-qwencloudapi.com
 todesktop.com
 x.ai

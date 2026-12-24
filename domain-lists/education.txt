@@ -6,3 +6,4 @@ mrakopedia.net
 refactoring.guru
 wikiart.org
 znanija.com
+skladchik.org
